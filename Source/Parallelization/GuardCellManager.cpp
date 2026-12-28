@@ -29,6 +29,7 @@
 #include <AMReX_SPACE.H>
 
 #include <algorithm>
+#include <cmath>
 
 using namespace amrex;
 
@@ -58,7 +59,8 @@ guardCellManager::Init (
     const int pml_ncell,
     const amrex::Vector<amrex::IntVect>& ref_ratios,
     const bool use_filter,
-    const amrex::IntVect& bilinear_filter_stencil_length)
+    const amrex::IntVect& bilinear_filter_stencil_length,
+    const bool do_blended_pusher)
 {
     // When using subcycling, the particles on the fine level perform two pushes
     // before being redistributed ; therefore, we need one extra guard cell
@@ -390,4 +392,22 @@ guardCellManager::Init (
         ng_FieldGather.max( ng_alloc_J );
     }
 
+    // The blended particle pusher gathers E and B again at the midpoint of the position push.
+    // These cells must be allocated and also filled before each push.
+    if (do_blended_pusher) {
+        for (int i = 0; i < AMREX_SPACEDIM; i++) {
+            const int ng_extra = BlendedPusherGuardCells(dt, dx[i]);
+            ng_FieldGather[i] += ng_extra;
+            ng_UpdateAux[i] += ng_extra;
+            ng_alloc_EB[i] = std::max({ng_alloc_EB[i], ng_FieldGather[i], ng_UpdateAux[i]});
+        }
+    }
+}
+
+int
+guardCellManager::BlendedPusherGuardCells (const amrex::Real dt, const amrex::Real dx)
+{
+    // The midpoint is at most c*dt/2 from the initial position of the particle. One more cell is
+    // needed when the fields are averaged from a staggered to a nodal grid.
+    return static_cast<int>(std::ceil(0.5_rt*PhysConst::c*dt/dx)) + 1;
 }

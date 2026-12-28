@@ -266,6 +266,48 @@ struct GetExternalEBField
         field_Bz += Bz;
 
     }
+
+    /** Same as above for the parsed fields only, at a position that need not be that of a particle.
+     *  Used by the blended pusher, which does not support a boosted frame, plasma lenses and
+     *  lattice elements. */
+    AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE
+    void atPosition (const amrex::ParticleReal x,
+                     const amrex::ParticleReal y,
+                     const amrex::ParticleReal z,
+                     amrex::ParticleReal& field_Ex,
+                     amrex::ParticleReal& field_Ey,
+                     amrex::ParticleReal& field_Ez,
+                     amrex::ParticleReal& field_Bx,
+                     amrex::ParticleReal& field_By,
+                     amrex::ParticleReal& field_Bz,
+                     amrex::ParticleReal& gradBx,
+                     amrex::ParticleReal& gradBy,
+                     amrex::ParticleReal& gradBz,
+                     amrex::ParticleReal& kappax,
+                     amrex::ParticleReal& kappay,
+                     amrex::ParticleReal& kappaz) const noexcept
+    {
+        if (m_Etype == ExternalFieldInitType::Parser) {
+            field_Ex += m_Exfield_partparser(x, y, z, m_time);
+            field_Ey += m_Eyfield_partparser(x, y, z, m_time);
+            field_Ez += m_Ezfield_partparser(x, y, z, m_time);
+        }
+        if (m_Btype == ExternalFieldInitType::Parser) {
+            field_Bx += m_Bxfield_partparser(x, y, z, m_time);
+            field_By += m_Byfield_partparser(x, y, z, m_time);
+            field_Bz += m_Bzfield_partparser(x, y, z, m_time);
+        }
+        if (m_gradBtype == ExternalGradBInitType::Parser) {
+            gradBx = m_gradBxfield_partparser(x, y, z, m_time);
+            gradBy = m_gradByfield_partparser(x, y, z, m_time);
+            gradBz = m_gradBzfield_partparser(x, y, z, m_time);
+        }
+        if (m_kappatype == ExternalKappaInitType::Parser) {
+            kappax = m_kappaxfield_partparser(x, y, z, m_time);
+            kappay = m_kappayfield_partparser(x, y, z, m_time);
+            kappaz = m_kappazfield_partparser(x, y, z, m_time);
+        }
+    }
 };
 
 #endif

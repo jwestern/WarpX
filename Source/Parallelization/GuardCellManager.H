@@ -54,6 +54,7 @@ public:
      * \param ref_ratios mesh refinement ratios between mesh-refinement levels
      * \param use_filter whether filtering will be done
      * \param bilinear_filter_stencil_length the size of the stencil for filtering
+     * \param do_blended_pusher whether the blended particle pusher is used
      */
     void Init(
         amrex::Real dt,
@@ -80,7 +81,17 @@ public:
         int pml_ncell,
         const amrex::Vector<amrex::IntVect>& ref_ratios,
         bool use_filter,
-        const amrex::IntVect& bilinear_filter_stencil_length);
+        const amrex::IntVect& bilinear_filter_stencil_length,
+        bool do_blended_pusher);
+
+    /**
+     * \brief Number of cells, in addition to those that the particle shape needs, by which the
+     *        midpoint gather of the blended particle pusher can reach out of a box.
+     *
+     * \param dt time step
+     * \param dx cell size in the direction considered
+     */
+    [[nodiscard]] static int BlendedPusherGuardCells (amrex::Real dt, amrex::Real dx);
 
     // Guard cells allocated for MultiFabs E and B
     amrex::IntVect ng_alloc_EB = amrex::IntVect::TheZeroVector();

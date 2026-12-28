@@ -20,6 +20,12 @@
  *         magnetic field components, `Bx`, `By`, `Bz`,
  *         and magnetic field gradients `gradBx`, `gradBy`, `gradBz`,
  *         using the Blended position update, including estimated drifts (gradB, ExB, curvature)
+ *
+ *  The fields, gradients, `alpha_gc` and `mu_gc` must be those at the midpoint of the push.
+ *  With the values at the initial position, the straight step along B gives a false drift
+ *  (1-alpha)*v_par^2*dt/(2*R) away from the center of curvature of the field lines, where R is
+ *  their radius of curvature. The midpoint is predicted with this same function, called with the
+ *  values at the initial position and dt/2 (see also LimitBlendedDisplacement).
  */
 AMREX_GPU_HOST_DEVICE AMREX_INLINE
 void UpdatePositionBlended ( amrex::ParticleReal& x, amrex::ParticleReal& y, amrex::ParticleReal& z,
@@ -53,9 +59,9 @@ void UpdatePositionBlended ( amrex::ParticleReal& x, amrex::ParticleReal& y, amr
         constexpr amrex::ParticleReal Bmin  = 1e-12_prt;     // Tesla
         const amrex::Real invB = 1.0_prt / amrex::max(Bmag, Bmin);
 
-        // If B is below threshold, fall back to standard x += v dt
+        // If B is below threshold or the particle is neutral, fall back to standard x += v dt
         // otherwise do standard blended position update with drifts
-        if (Bmag <= Bmin) {
+        if (Bmag <= Bmin || q == 0._prt) {
 
 #if !defined(WARPX_DIM_1D_Z)
             x += ux * inv_gamma * dt;
@@ -156,6 +162,29 @@ void UpdatePositionBlended ( amrex::ParticleReal& x, amrex::ParticleReal& y, amr
             z += uz * c_over_unorm * dt;
 #endif
         }
+    }
+}
+
+/** \brief Limit the distance between the initial position `x0`, `y0`, `z0` and the predicted
+ *         midpoint `x`, `y`, `z` of a push over `dt` to c*dt/2.
+ *
+ *  This only changes midpoints where the drift ordering has broken down (drifts faster than
+ *  light). The number of guard cells for the field gather at the midpoint relies on it. */
+AMREX_GPU_HOST_DEVICE AMREX_INLINE
+void LimitBlendedDisplacement (
+    amrex::ParticleReal& x, amrex::ParticleReal& y, amrex::ParticleReal& z,
+    const amrex::ParticleReal x0, const amrex::ParticleReal y0, const amrex::ParticleReal z0,
+    const amrex::Real dt)
+{
+    using namespace amrex::literals;
+
+    const amrex::ParticleReal d2 = (x-x0)*(x-x0) + (y-y0)*(y-y0) + (z-z0)*(z-z0);
+    const amrex::ParticleReal d_max = 0.5_prt*PhysConst::c*dt;
+    if (d2 > d_max*d_max) {
+        const amrex::ParticleReal scale = d_max/std::sqrt(d2);
+        x = x0 + scale*(x - x0);
+        y = y0 + scale*(y - y0);
+        z = z0 + scale*(z - z0);
     }
 }
 

@@ -14,6 +14,7 @@
 #include "Filter/NCIGodfreyFilter.H"
 #include "Initialization/PlasmaInjector.H"
 #include "MultiParticleContainer.H"
+#include "Parallelization/GuardCellManager.H"
 #include "Parallelization/WarpXSumGuardCells.H"
 #ifdef WARPX_QED
 #   include "Particles/ElementaryProcess/QEDInternals/BreitWheelerEngineWrapper.H"
@@ -1566,15 +1567,30 @@ PhysicalParticleContainer::PushPX (WarpXParIter& pti,
     int qed_runtime_flag = no_qed;
 #endif
 
+    // The blended pusher gathers the fields a second time, at the midpoint of the position push
+    enum blended_flags : int { no_blended, has_blended };
+    const int blended_runtime_flag =
+        (pusher_algo == ParticlePusherAlgo::Blended) ? has_blended : no_blended;
+    if (blended_runtime_flag == has_blended) {
+        for (int idim = 0; idim < AMREX_SPACEDIM; ++idim) {
+            WARPX_ALWAYS_ASSERT_WITH_MESSAGE(
+                guardCellManager::BlendedPusherGuardCells(dt, Geom(gather_lev).CellSize(idim))
+                    <= ngEB[idim] - (nox + 1)/2,
+                "The time step is too large for the number of guard cells that was allocated "
+                "for the blended particle pusher.");
+        }
+    }
+
     // Loop over the particles and update their momentum.
     // Using this version of ParallelFor with compile time options
     // improves performance when qed or external EB are not used by reducing
     // register pressure.
     amrex::ParallelFor(
-        TypeList<CompileTimeOptions<no_exteb,has_exteb>, CompileTimeOptions<no_qed  ,has_qed>>{},
-        {exteb_runtime_flag, qed_runtime_flag},
+        TypeList<CompileTimeOptions<no_exteb,has_exteb>, CompileTimeOptions<no_qed  ,has_qed>,
+                 CompileTimeOptions<no_blended,has_blended>>{},
+        {exteb_runtime_flag, qed_runtime_flag, blended_runtime_flag},
         np_to_push,
-        [=] AMREX_GPU_DEVICE (long ip, auto exteb_control, auto qed_control)
+        [=] AMREX_GPU_DEVICE (long ip, auto exteb_control, auto qed_control, auto blended_control)
     {
         amrex::ParticleReal xp, yp, zp;
         getPosition(ip, xp, yp, zp);
@@ -1629,7 +1645,6 @@ PhysicalParticleContainer::PushPX (WarpXParIter& pti,
 
         // --- blended-specific alpha/mu ---
         ParticleReal alpha_p_loc = 1._prt;
-        ParticleReal alpha_x_loc = 1._prt;
         ParticleReal mu_loc    = 0._prt;
 
         if (pusher_algo == ParticlePusherAlgo::Blended) {
@@ -1679,20 +1694,54 @@ PhysicalParticleContainer::PushPX (WarpXParIter& pti,
 #endif
 
         if (position_push_type == PositionPushType::Full) {
-            if (pusher_algo == ParticlePusherAlgo::Blended) {
+            [[maybe_unused]] auto *foo_alpha_x_gc = alpha_x_gc; // workaround for nvcc
+            if constexpr (blended_control == has_blended) {
                 amrex::ParticleReal qp = q;
                 if (ion_lev) { qp *= ion_lev[ip]; }
 
+                // Predict the midpoint of the push, from the fields at the initial position
                 ComputeBlendedAlpha( alpha_x_gc[ip], Bxp, Byp, Bzp,
                                      ux[ip], uy[ip], uz[ip],
                                      qp, mass, dt);
-                alpha_x_loc = alpha_x_gc[ip];
-
-                UpdatePositionBlended(xp, yp, zp, ux[ip], uy[ip], uz[ip],
+                amrex::ParticleReal xm = xp, ym = yp, zm = zp;
+                UpdatePositionBlended(xm, ym, zm, ux[ip], uy[ip], uz[ip],
                                       Exp, Eyp, Ezp, Bxp, Byp, Bzp,
                                       gradBx, gradBy, gradBz,
                                       kappax, kappay, kappaz,
-                                      dt, mass, qp, alpha_x_loc, mu_loc);
+                                      0.5_rt*dt, mass, qp, alpha_x_gc[ip], mu_loc);
+                LimitBlendedDisplacement(xm, ym, zm, xp, yp, zp, dt);
+
+                // Gather the fields at the midpoint
+                amrex::ParticleReal Exm = Ex_external_particle;
+                amrex::ParticleReal Eym = Ey_external_particle;
+                amrex::ParticleReal Ezm = Ez_external_particle;
+                amrex::ParticleReal Bxm = Bx_external_particle;
+                amrex::ParticleReal Bym = By_external_particle;
+                amrex::ParticleReal Bzm = Bz_external_particle;
+                if (gather_fields) {
+                    doGatherShapeN(xm, ym, zm, Exm, Eym, Ezm, Bxm, Bym, Bzm,
+                                   ex_arr, ey_arr, ez_arr, bx_arr, by_arr, bz_arr,
+                                   ex_type, ey_type, ez_type, bx_type, by_type, bz_type,
+                                   dinv, xyzmin, lo, n_rz_azimuthal_modes,
+                                   nox, galerkin_interpolation);
+                }
+                if constexpr (exteb_control == has_exteb) {
+                    getExternalEB.atPosition(xm, ym, zm, Exm, Eym, Ezm, Bxm, Bym, Bzm,
+                                             gradBx, gradBy, gradBz, kappax, kappay, kappaz);
+                }
+                scaleFields(xp, yp, zp, Exm, Eym, Ezm, Bxm, Bym, Bzm);
+
+                // Push from the initial position, with the fields at the midpoint
+                ComputeBlendedMu( mu_gc[ip], Bxm, Bym, Bzm,
+                                  ux[ip], uy[ip], uz[ip], mass);
+                ComputeBlendedAlpha( alpha_x_gc[ip], Bxm, Bym, Bzm,
+                                     ux[ip], uy[ip], uz[ip],
+                                     qp, mass, dt);
+                UpdatePositionBlended(xp, yp, zp, ux[ip], uy[ip], uz[ip],
+                                      Exm, Eym, Ezm, Bxm, Bym, Bzm,
+                                      gradBx, gradBy, gradBz,
+                                      kappax, kappay, kappaz,
+                                      dt, mass, qp, alpha_x_gc[ip], mu_gc[ip]);
             } else {
                 UpdatePosition(xp, yp, zp, ux[ip], uy[ip], uz[ip], dt, mass);
             }

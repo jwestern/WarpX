@@ -2386,7 +2386,8 @@ WarpX::AllocLevelData (int lev, const BoxArray& ba, const DistributionMapping& d
         WarpX::pml_ncell,
         this->refRatio(),
         use_filter,
-        bilinear_filter.stencil_length_each_dir);
+        bilinear_filter.stencil_length_each_dir,
+        particle_pusher_algo == ParticlePusherAlgo::Blended);
 
 #ifdef AMREX_USE_EB
     bool const eb_enabled = EB::enabled();
