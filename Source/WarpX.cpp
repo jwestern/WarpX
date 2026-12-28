@@ -1991,10 +1991,6 @@ WarpX::ReadParameters ()
                 WARPX_ABORT_WITH_MESSAGE(
                     "Collisions: collisions.split_momentum_push is not yet implemented with Higuera-Cary momentum pusher.");
             }
-            if (particle_pusher_algo == ParticlePusherAlgo::Blended) {
-                WARPX_ABORT_WITH_MESSAGE(
-                    "Collisions: collisions.split_momentum_push is not yet implemented with the blended momentum pusher.");
-            }
         }
     }
 }

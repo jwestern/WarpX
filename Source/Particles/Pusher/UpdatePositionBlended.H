@@ -39,6 +39,7 @@ void UpdatePositionBlended ( amrex::ParticleReal& x, amrex::ParticleReal& y, amr
                      const amrex::ParticleReal alpha_gc, const amrex::ParticleReal mu_gc)
 
 {
+    amrex::ignore_unused(x, y, z);
     using namespace amrex::literals;
 
     // Compute blending coefficient alpha
@@ -121,10 +122,21 @@ void UpdatePositionBlended ( amrex::ParticleReal& x, amrex::ParticleReal& y, amr
         const amrex::ParticleReal vcurv_y = coeff * bXky;
         const amrex::ParticleReal vcurv_z = coeff * bXkz;
 
-        // net drift velocity
-        const amrex::ParticleReal vx_drift = vE_x + vgradB_x + vcurv_x;
-        const amrex::ParticleReal vy_drift = vE_y + vgradB_y + vcurv_y;
-        const amrex::ParticleReal vz_drift = vE_z + vgradB_z + vcurv_z;
+        // Net drift velocity, to which the weight (1-alpha) is applied below.
+        // alpha*v_perp already contains the fraction alpha of the E x B and curvature drifts,
+        // but the fraction 2*alpha^2 - alpha^4 of the grad-B drift: alpha^2 from the Boris
+        // rotation on an orbit that is reduced by alpha, and alpha^2*(1-alpha^2) from the
+        // variation of alpha itself along this orbit. The weight of v_gradB is thus
+        // (1-alpha^2)^2 = (1-alpha) * w_gradB. This differs from the original pusher: with
+        // the weight (1-alpha), the grad-B drift is wrong by -13 to +7 percent.
+        const amrex::ParticleReal w_gradB =
+            (1._prt - alpha_gc)*(1._prt + alpha_gc)*(1._prt + alpha_gc);
+        const amrex::ParticleReal vx_drift = vE_x + w_gradB*vgradB_x + vcurv_x;
+        const amrex::ParticleReal vy_drift = vE_y + w_gradB*vgradB_y + vcurv_y;
+        const amrex::ParticleReal vz_drift = vE_z + w_gradB*vgradB_z + vcurv_z;
+
+        // Not all components are used in all geometries
+        amrex::ignore_unused(uperp_x, uperp_y, uperp_z, vx_drift, vy_drift, vz_drift);
 
         // Update positions over one time step
         // Blended update blends perpendicular and drift motion via alpha

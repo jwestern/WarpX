@@ -3636,7 +3636,6 @@ Particle push, charge and current deposition, field gathering
      - ``higuera``: Higuera-Cary pusher (see :cite:t:`param-HigueraPOP2017`)
      - ``blended``: interpolation between the Boris pusher and drift kinetics, for time steps larger than the cyclotron period (see :cite:t:`param-CohenNIMA2007`).
        It applies to all species, and needs :math:`\nabla|B|` and the field-line curvature of the external field: see :pp:param:`particles.gradB_ext_particle_init_style` and :pp:param:`particles.kappa_ext_particle_init_style`.
-      It does not support ``collisions.split_momentum_push = 1``.
 
     If :pp:param:`algo.particle_pusher` is not specified, ``boris`` is the default.
 

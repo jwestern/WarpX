@@ -474,14 +474,14 @@ RigidInjectedParticleContainer::PushP (int lev, Real dt,
                 } else if (pusher_algo == ParticlePusherAlgo::Blended) {
                     ComputeBlendedMu( mu_gc[ip], Bxp, Byp, Bzp,
                                       uxpp[ip], uypp[ip], uzpp[ip], mass);
-                    ComputeBlendedAlpha( alpha_p_gc[ip], Bxp, Byp, Bzp,
+                    ComputeBlendedAlpha( alpha_p_gc[ip], Exp, Eyp, Ezp, Bxp, Byp, Bzp,
                                          uxpp[ip], uypp[ip], uzpp[ip],
                                          qp, mass, dt);
                     UpdateMomentumBlended( uxpp[ip], uypp[ip], uzpp[ip],
                                                Exp, Eyp, Ezp, Bxp,
                                                Byp, Bzp, qp, mass, dt,
                                                gradBx, gradBy, gradBz,
-                                               alpha_p_gc[ip], mu_gc[ip]);
+                                               alpha_p_gc[ip], mu_gc[ip], momentum_push_type);
                 } else {
                     amrex::Abort("Unknown particle pusher");
                 }

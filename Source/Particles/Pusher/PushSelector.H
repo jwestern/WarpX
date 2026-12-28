@@ -117,7 +117,7 @@ void doParticleMomentumPush(amrex::ParticleReal& ux,
                                Ex, Ey, Ez, Bx,
                                By, Bz, qp, m, dt,
                                gradBx, gradBy, gradBz,
-                               alpha_gc, mu_gc);
+                               alpha_gc, mu_gc, momentum_push_type);
     }
     //else {
 //        amrex::Abort("Unknown particle pusher");

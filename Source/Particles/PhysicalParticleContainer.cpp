@@ -1383,7 +1383,7 @@ PhysicalParticleContainer::PushP (int lev, Real dt,
                                       ux[ip], uy[ip], uz[ip], mass);
 
                     // update alpha for blended momentum push
-                    ComputeBlendedAlpha( alpha_p_gc[ip], Bxp, Byp, Bzp,
+                    ComputeBlendedAlpha( alpha_p_gc[ip], Exp, Eyp, Ezp, Bxp, Byp, Bzp,
                                          ux[ip], uy[ip], uz[ip],
                                          qp, mass, dt);
 
@@ -1394,7 +1394,7 @@ PhysicalParticleContainer::PushP (int lev, Real dt,
                                                Exp, Eyp, Ezp, Bxp,
                                                Byp, Bzp, qp, mass, dt,
                                                gradBx, gradBy, gradBz,
-                                               alpha_p_loc, mu_loc);
+                                               alpha_p_loc, mu_loc, momentum_push_type);
                 } else {
                     amrex::Abort("Unknown particle pusher");
                 }
@@ -1655,7 +1655,7 @@ PhysicalParticleContainer::PushPX (WarpXParIter& pti,
             ComputeBlendedMu( mu_gc[ip],Bxp, Byp, Bzp,
                                 ux[ip], uy[ip], uz[ip], mass);
 
-            ComputeBlendedAlpha( alpha_p_gc[ip], Bxp, Byp, Bzp,
+            ComputeBlendedAlpha( alpha_p_gc[ip], Exp, Eyp, Ezp, Bxp, Byp, Bzp,
                                 ux[ip], uy[ip], uz[ip],
                                 qp, mass, dt);
 
@@ -1700,7 +1700,7 @@ PhysicalParticleContainer::PushPX (WarpXParIter& pti,
                 if (ion_lev) { qp *= ion_lev[ip]; }
 
                 // Predict the midpoint of the push, from the fields at the initial position
-                ComputeBlendedAlpha( alpha_x_gc[ip], Bxp, Byp, Bzp,
+                ComputeBlendedAlpha( alpha_x_gc[ip], Exp, Eyp, Ezp, Bxp, Byp, Bzp,
                                      ux[ip], uy[ip], uz[ip],
                                      qp, mass, dt);
                 amrex::ParticleReal xm = xp, ym = yp, zm = zp;
@@ -1734,7 +1734,7 @@ PhysicalParticleContainer::PushPX (WarpXParIter& pti,
                 // Push from the initial position, with the fields at the midpoint
                 ComputeBlendedMu( mu_gc[ip], Bxm, Bym, Bzm,
                                   ux[ip], uy[ip], uz[ip], mass);
-                ComputeBlendedAlpha( alpha_x_gc[ip], Bxm, Bym, Bzm,
+                ComputeBlendedAlpha( alpha_x_gc[ip], Exm, Eym, Ezm, Bxm, Bym, Bzm,
                                      ux[ip], uy[ip], uz[ip],
                                      qp, mass, dt);
                 UpdatePositionBlended(xp, yp, zp, ux[ip], uy[ip], uz[ip],
