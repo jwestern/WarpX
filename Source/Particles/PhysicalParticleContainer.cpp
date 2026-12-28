@@ -1581,6 +1581,23 @@ PhysicalParticleContainer::PushPX (WarpXParIter& pti,
         }
     }
 
+    // With an electrostatic solver, the second gather uses E extrapolated in time to the
+    // middle of the step (see WarpX::ExtrapolateEfieldForBlendedPusher). With E^n, charge
+    // that moves would see its own field at its old position, and be pushed by it.
+    amrex::Array4<const amrex::Real> ex_mid_arr = ex_arr;
+    amrex::Array4<const amrex::Real> ey_mid_arr = ey_arr;
+    amrex::Array4<const amrex::Real> ez_mid_arr = ez_arr;
+    {
+        using ablastr::fields::Direction;
+        using warpx::fields::FieldType;
+        auto& fields = WarpX::GetInstance().m_fields;
+        if (fields.has_vector(FieldType::Efield_blended, gather_lev)) {
+            ex_mid_arr = fields.get(FieldType::Efield_blended, Direction{0}, gather_lev)->const_array(pti);
+            ey_mid_arr = fields.get(FieldType::Efield_blended, Direction{1}, gather_lev)->const_array(pti);
+            ez_mid_arr = fields.get(FieldType::Efield_blended, Direction{2}, gather_lev)->const_array(pti);
+        }
+    }
+
     // Loop over the particles and update their momentum.
     // Using this version of ParallelFor with compile time options
     // improves performance when qed or external EB are not used by reducing
@@ -1695,6 +1712,9 @@ PhysicalParticleContainer::PushPX (WarpXParIter& pti,
 
         if (position_push_type == PositionPushType::Full) {
             [[maybe_unused]] auto *foo_alpha_x_gc = alpha_x_gc; // workaround for nvcc
+            [[maybe_unused]] const auto& foo_ex_mid_arr = ex_mid_arr;
+            [[maybe_unused]] const auto& foo_ey_mid_arr = ey_mid_arr;
+            [[maybe_unused]] const auto& foo_ez_mid_arr = ez_mid_arr;
             if constexpr (blended_control == has_blended) {
                 amrex::ParticleReal qp = q;
                 if (ion_lev) { qp *= ion_lev[ip]; }
@@ -1720,7 +1740,7 @@ PhysicalParticleContainer::PushPX (WarpXParIter& pti,
                 amrex::ParticleReal Bzm = Bz_external_particle;
                 if (gather_fields) {
                     doGatherShapeN(xm, ym, zm, Exm, Eym, Ezm, Bxm, Bym, Bzm,
-                                   ex_arr, ey_arr, ez_arr, bx_arr, by_arr, bz_arr,
+                                   ex_mid_arr, ey_mid_arr, ez_mid_arr, bx_arr, by_arr, bz_arr,
                                    ex_type, ey_type, ez_type, bx_type, by_type, bz_type,
                                    dinv, xyzmin, lo, n_rz_azimuthal_modes,
                                    nox, galerkin_interpolation);

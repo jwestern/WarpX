@@ -118,6 +118,15 @@ FlushFormatCheckpoint::WriteToFile (
                          amrex::MultiFabFileFullPrefix(lev, checkpointname, default_level_prefix, "Bz_avg_fp"));
         }
 
+        if (warpx.hasPreviousEfieldForBlendedPusher(lev)) {
+            VisMF::Write(*warpx.m_fields.get(FieldType::Efield_blended, Direction{0}, lev),
+                         amrex::MultiFabFileFullPrefix(lev, checkpointname, default_level_prefix, "Ex_blended"));
+            VisMF::Write(*warpx.m_fields.get(FieldType::Efield_blended, Direction{1}, lev),
+                         amrex::MultiFabFileFullPrefix(lev, checkpointname, default_level_prefix, "Ey_blended"));
+            VisMF::Write(*warpx.m_fields.get(FieldType::Efield_blended, Direction{2}, lev),
+                         amrex::MultiFabFileFullPrefix(lev, checkpointname, default_level_prefix, "Ez_blended"));
+        }
+
         if (warpx.getis_synchronized()) {
             // Need to save j if synchronized because after restart we need j to evolve E by dt/2.
             VisMF::Write(*warpx.m_fields.get(FieldType::current_fp, Direction{0}, lev),

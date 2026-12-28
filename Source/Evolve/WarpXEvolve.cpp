@@ -36,6 +36,7 @@
 #include "Utils/WarpXConst.H"
 
 #include <ablastr/profiler/ProfilerWrapper.H>
+#include <ablastr/utils/Communication.H>
 #include <ablastr/utils/SignalHandling.H>
 #include <ablastr/warn_manager/WarnManager.H>
 
@@ -407,6 +408,47 @@ WarpX::Evolve (int numsteps)
         ablastr::warn_manager::GetWMInstance().PrintGlobalWarnings("THE END");
 }
 
+void WarpX::ExtrapolateEfieldForBlendedPusher (amrex::Real a_dt)
+{
+    using ablastr::fields::Direction;
+    using warpx::fields::FieldType;
+
+    // Ratio of the interval of extrapolation to the interval between the two known fields
+    // (0 in the first step, where only E^n is known)
+    const amrex::Real c = (m_blended_previous_dt > 0._rt) ?
+        0.5_rt*a_dt/m_blended_previous_dt : 0._rt;
+
+    for (int lev = 0; lev <= finest_level; ++lev) {
+        if (!m_fields.has_vector(FieldType::Efield_blended, lev)) { continue; }
+        for (int idim = 0; idim < 3; ++idim) {
+            amrex::MultiFab& E_mid = *m_fields.get(FieldType::Efield_blended, Direction{idim}, lev);
+            const amrex::MultiFab& E_n = *m_fields.get(FieldType::Efield_aux, Direction{idim}, lev);
+            // The guard cells outside of a non-periodic domain are not filled by FillBoundary
+            amrex::MultiFab::LinComb(E_mid, 1._rt + c, E_n, 0, -c, E_mid, 0,
+                                     0, E_mid.nComp(), E_mid.nGrowVect());
+            // Needed after a restart, load balancing, or a shift of the moving window
+            ablastr::utils::communication::FillBoundary(E_mid, guard_cells.ng_FieldGather,
+                WarpX::do_single_precision_comms, Geom(lev).periodicity());
+        }
+    }
+}
+
+void WarpX::StoreEfieldForBlendedPusher (amrex::Real a_dt)
+{
+    using ablastr::fields::Direction;
+    using warpx::fields::FieldType;
+
+    for (int lev = 0; lev <= finest_level; ++lev) {
+        if (!m_fields.has_vector(FieldType::Efield_blended, lev)) { continue; }
+        for (int idim = 0; idim < 3; ++idim) {
+            amrex::MultiFab& E_old = *m_fields.get(FieldType::Efield_blended, Direction{idim}, lev);
+            const amrex::MultiFab& E_n = *m_fields.get(FieldType::Efield_aux, Direction{idim}, lev);
+            amrex::MultiFab::Copy(E_old, E_n, 0, 0, E_old.nComp(), E_old.nGrowVect());
+        }
+        m_blended_previous_dt = a_dt;
+    }
+}
+
 void WarpX::OneStep (
     amrex::Real a_cur_time,
     amrex::Real a_dt,
@@ -433,6 +475,8 @@ void WarpX::OneStep (
         // electrostatic solver or hybrid solver
         if (electromagnetic_solver_id == ElectromagneticSolverAlgo::None ||
             electromagnetic_solver_id == ElectromagneticSolverAlgo::HybridPIC) {
+            ExtrapolateEfieldForBlendedPusher(a_dt);
+
             // with collisions placed in the middle of the momentum push
             if (m_collisions_split_momentum_push) {
                 // push particles (half momentum)
@@ -471,6 +515,8 @@ void WarpX::OneStep (
                     MomentumPushType::Full
                 );
             }
+
+            StoreEfieldForBlendedPusher(a_dt);
         }
         // electromagnetic solver
         else {

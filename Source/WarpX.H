@@ -732,6 +732,13 @@ public:
     [[nodiscard]] amrex::Real getmoving_window_x() const {return moving_window_x;}
     [[nodiscard]] bool getis_synchronized() const {return m_is_synchronized;}
 
+    //! Whether the E of the previous step is stored for the blended particle pusher
+    [[nodiscard]] bool hasPreviousEfieldForBlendedPusher (int lev) const
+    {
+        return m_blended_previous_dt != amrex::Real(0.0) &&
+            m_fields.has_vector(warpx::fields::FieldType::Efield_blended, lev);
+    }
+
     [[nodiscard]] int maxStep () const {return max_step;}
     void updateMaxStep (const int new_max_step) {max_step = new_max_step;}
     [[nodiscard]] amrex::Real stopTime () const {return stop_time;}
@@ -1108,6 +1115,15 @@ private:
 
     void AddExternalFields (int lev);
 
+    /** \brief For the blended particle pusher with an electrostatic solver: replace the E of the
+     *   previous step, stored in FieldType::Efield_blended, by E^n + a_dt/2*(E^n - E^{n-1})/dt^{n-1},
+     *   which is centered in the particle push. This is E^n if there is no previous step.
+     */
+    void ExtrapolateEfieldForBlendedPusher (amrex::Real a_dt);
+
+    /** \brief Store E^n in FieldType::Efield_blended, after the particle push and before the field solve */
+    void StoreEfieldForBlendedPusher (amrex::Real a_dt);
+
     /**
      * \brief
      * Perform collisions, particle injection, and advance fields and particles by one time step.
@@ -1460,6 +1476,10 @@ private:
     std::unique_ptr<amrex::Parser> ref_patch_parser;
 
     bool m_is_synchronized = true;
+
+    //! Blended particle pusher: time step over which FieldType::Efield_blended precedes E^n.
+    //! 0 if there is no previous field yet.
+    amrex::Real m_blended_previous_dt = 0.;
 
     // Synchronization of nodal points
     static constexpr bool sync_nodal_points = true;

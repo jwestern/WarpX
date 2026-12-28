@@ -2950,6 +2950,16 @@ WarpX::AllocLevelMFs (int lev, const BoxArray& ba, const DistributionMapping& dm
         m_fields.alloc_init(FieldType::B_external_particle_field, Direction{2}, lev, amrex::convert(ba, Bfield_aux_levl_2->ixType()),
             dm, ncomp_ext_B, ngEB, 0.0_rt);
     }
+    if (particle_pusher_algo == ParticlePusherAlgo::Blended &&
+        electrostatic_solver_id != ElectrostaticSolverAlgo::None)
+    {
+        for (int idim = 0; idim < 3; ++idim) {
+            const auto dir = Direction{idim};
+            m_fields.alloc_init(FieldType::Efield_blended, dir, lev,
+                amrex::convert(ba, m_fields.get(FieldType::Efield_aux, dir, lev)->ixType()),
+                dm, ncomps, ngEB, 0.0_rt);
+        }
+    }
     if (m_p_ext_field_params->E_ext_grid_type != ExternalFieldType::default_zero && m_p_ext_field_params->E_ext_grid_type != ExternalFieldType::constant) {
         // These fields will be added directly to the grid, i.e. to fp, and need to match the index type
         m_fields.alloc_init(FieldType::Efield_fp_external, Direction{0}, lev, amrex::convert(ba, m_fields.get(FieldType::Efield_fp, Direction{0}, lev)->ixType()),

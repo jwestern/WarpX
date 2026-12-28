@@ -352,6 +352,21 @@ WarpX::InitFromCheckpoint ()
                         amrex::MultiFabFileFullPrefix(lev, restart_chkfile, level_prefix, "Bz_avg_fp"));
         }
 
+        // The previous E is missing if the checkpoint was written before the first step, or
+        // without the blended pusher
+        if (m_fields.has_vector(FieldType::Efield_blended, lev) &&
+            VisMF::Exist(amrex::MultiFabFileFullPrefix(lev, restart_chkfile, level_prefix, "Ex_blended")))
+        {
+            VisMF::Read(*m_fields.get(FieldType::Efield_blended, Direction{0}, lev),
+                        amrex::MultiFabFileFullPrefix(lev, restart_chkfile, level_prefix, "Ex_blended"));
+            VisMF::Read(*m_fields.get(FieldType::Efield_blended, Direction{1}, lev),
+                        amrex::MultiFabFileFullPrefix(lev, restart_chkfile, level_prefix, "Ey_blended"));
+            VisMF::Read(*m_fields.get(FieldType::Efield_blended, Direction{2}, lev),
+                        amrex::MultiFabFileFullPrefix(lev, restart_chkfile, level_prefix, "Ez_blended"));
+            // The time step in the checkpoint is that of the last step before the checkpoint
+            m_blended_previous_dt = dt[0];
+        }
+
         if (m_is_synchronized) {
             VisMF::Read(*m_fields.get(FieldType::current_fp, Direction{0}, lev),
                         amrex::MultiFabFileFullPrefix(lev, restart_chkfile, level_prefix, "jx_fp"));

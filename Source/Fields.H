@@ -97,6 +97,7 @@ namespace warpx::fields
         Venl,
         global_debye_length,
         dA_fp,   /**< Used by the Darwin solver; the change in vector potential over one step */
+        Efield_blended, /**< Used by the blended particle pusher with an electrostatic solver. During the particle push: E extrapolated to the middle of the time step. Otherwise: E of the previous time step */
         effective_potential_sigma  /**< Only used with effective potential ES solver. Stores the Poisson equation dressing */
     );
 
@@ -137,6 +138,7 @@ namespace warpx::fields
         FieldType::Bfield_avg_fp,
         FieldType::Efield_avg_cp,
         FieldType::Bfield_avg_cp,
+        FieldType::Efield_blended,
         FieldType::B_old,
         FieldType::E_old,
         FieldType::Efield_fp_save,

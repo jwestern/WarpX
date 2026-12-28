@@ -482,6 +482,10 @@ WarpX::MoveWindow (const int step, bool move_j)
                 m_p_ext_field_params->B_external_grid[dim], use_Bparser, Bfield_parser);
             ::shiftMF(*m_fields.get(FieldType::Efield_fp, Direction{dim}, lev), geom[lev], num_shift, dir, m_safe_guard_cells, do_single_precision_comms, cost_lev,
                 m_p_ext_field_params->E_external_grid[dim], use_Eparser, Efield_parser);
+            if (m_fields.has_vector(FieldType::Efield_blended, lev)) {
+                ::shiftMF(*m_fields.get(FieldType::Efield_blended, Direction{dim}, lev), geom[lev], num_shift, dir, m_safe_guard_cells, do_single_precision_comms, cost_lev,
+                    m_p_ext_field_params->E_external_grid[dim], use_Eparser, Efield_parser);
+            }
             if (fft_do_time_averaging) {
                 ablastr::fields::MultiLevelVectorField Efield_avg_fp = m_fields.get_mr_levels_alldirs(FieldType::Efield_avg_fp, finest_level);
                 ablastr::fields::MultiLevelVectorField Bfield_avg_fp = m_fields.get_mr_levels_alldirs(FieldType::Bfield_avg_fp, finest_level);
