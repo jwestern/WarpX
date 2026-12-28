@@ -1,0 +1,63 @@
+# Maximum number of time steps
+max_step = 20000
+
+# Grid (no self-consistent fields: the grid only bounds the domain)
+amr.n_cell = 8 8 8
+amr.max_level = 0
+amr.blocking_factor = 8
+geometry.dims = 3
+geometry.prob_lo = -0.2 -0.2 -0.2
+geometry.prob_hi =  0.2  0.2  0.2
+boundary.field_lo = periodic periodic periodic
+boundary.field_hi = periodic periodic periodic
+
+# Algorithms
+algo.maxwell_solver = none
+algo.particle_pusher = blended
+algo.particle_shape = 1
+
+# Time step: omega_c*dt = 20, with omega_c = e*B0/m_e
+my_constants.B0 = 1.0
+warpx.const_dt = 20*m_e/(q_e*B0)
+warpx.verbose = 0
+
+# Electron of 10 keV, starting off the axis at the field minimum
+particles.species_names = trapped
+trapped.charge = -q_e
+trapped.mass = m_e
+trapped.injection_style = SingleParticle
+trapped.single_particle_pos = 0.02 0.0 0.0
+trapped.single_particle_u = 0.1522968 0.0 0.1277922
+trapped.single_particle_weight = 1.0
+trapped.do_not_deposit = 1
+
+# Vacuum magnetic mirror, |B| = B0*(1 + z^2/L^2) on the axis
+my_constants.L = 0.1
+particles.B_ext_particle_init_style = parse_B_ext_particle_function
+particles.Bx_external_particle_function(x,y,z,t) = "-B0*x*z/L^2"
+particles.By_external_particle_function(x,y,z,t) = "-B0*y*z/L^2"
+particles.Bz_external_particle_function(x,y,z,t) = "B0*(1+(z*z-(x*x+y*y)/2)/L^2)"
+particles.gradB_ext_particle_init_style = parse_gradB_ext_particle_function
+particles.gradBx_external_particle_function(x,y,z,t) = "f=1+(z*z-(x*x+y*y)/2)/L^2; bm=sqrt(f*f+(x*x+y*y)*z*z/L^4); B0*x*(z*z/L^4-f/L^2)/bm"
+particles.gradBy_external_particle_function(x,y,z,t) = "f=1+(z*z-(x*x+y*y)/2)/L^2; bm=sqrt(f*f+(x*x+y*y)*z*z/L^4); B0*y*(z*z/L^4-f/L^2)/bm"
+particles.gradBz_external_particle_function(x,y,z,t) = "f=1+(z*z-(x*x+y*y)/2)/L^2; bm=sqrt(f*f+(x*x+y*y)*z*z/L^4); B0*z*(2*f/L^2+(x*x+y*y)/L^4)/bm"
+# Vacuum field: kappa = (grad|B| - b*(b.grad|B|))/|B|
+particles.kappa_ext_particle_init_style = parse_kappa_ext_particle_function
+particles.kappax_external_particle_function(x,y,z,t) = "f=1+(z*z-(x*x+y*y)/2)/L^2; bm=sqrt(f*f+(x*x+y*y)*z*z/L^4); gr=(z*z/L^4-f/L^2)/bm; gz=z*(2*f/L^2+(x*x+y*y)/L^4)/bm; bg=(-(x*x+y*y)*z/L^2*gr+f*gz)/bm; x*(gr+z/L^2*bg/bm)/bm"
+particles.kappay_external_particle_function(x,y,z,t) = "f=1+(z*z-(x*x+y*y)/2)/L^2; bm=sqrt(f*f+(x*x+y*y)*z*z/L^4); gr=(z*z/L^4-f/L^2)/bm; gz=z*(2*f/L^2+(x*x+y*y)/L^4)/bm; bg=(-(x*x+y*y)*z/L^2*gr+f*gz)/bm; y*(gr+z/L^2*bg/bm)/bm"
+particles.kappaz_external_particle_function(x,y,z,t) = "f=1+(z*z-(x*x+y*y)/2)/L^2; bm=sqrt(f*f+(x*x+y*y)*z*z/L^4); gr=(z*z/L^4-f/L^2)/bm; gz=z*(2*f/L^2+(x*x+y*y)/L^4)/bm; bg=(-(x*x+y*y)*z/L^2*gr+f*gz)/bm; (gz-f*bg/bm)/bm"
+
+# Electrostatic field with components along and across B, with the potential
+# -E2*(x^2 + y^2 - 2*z^2)/2 - E0*x. The E x B drift crosses the gradient of |B|
+my_constants.E2 = 1.e5
+my_constants.E0 = 2.e4
+particles.E_ext_particle_init_style = parse_E_ext_particle_function
+particles.Ex_external_particle_function(x,y,z,t) = "E2*x + E0"
+particles.Ey_external_particle_function(x,y,z,t) = "E2*y"
+particles.Ez_external_particle_function(x,y,z,t) = "-2*E2*z"
+
+# Diagnostics (one particle per species: the minimum is the value)
+warpx.reduced_diags_names = trapped
+trapped.type = ParticleExtrema
+trapped.species = trapped
+trapped.intervals = 1

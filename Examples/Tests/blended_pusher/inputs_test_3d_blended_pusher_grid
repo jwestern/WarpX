@@ -1,0 +1,67 @@
+# Maximum number of time steps
+max_step = 120
+
+# Collocated grid with 100 boxes. In half a time step, the electrons move by up to
+# 2.5 cells, i.e. the fields at the midpoint of the push are often those of guard cells.
+warpx.grid_type = collocated
+amr.n_cell = 160 160 8
+amr.max_level = 0
+amr.blocking_factor = 8
+amr.max_grid_size = 16
+geometry.dims = 3
+geometry.prob_lo = -0.16 -0.16 -0.016
+geometry.prob_hi =  0.16  0.16  0.016
+boundary.field_lo = periodic periodic periodic
+boundary.field_hi = periodic periodic periodic
+
+# Algorithms
+algo.maxwell_solver = none
+algo.particle_pusher = blended
+algo.particle_shape = 1
+
+# Time step: omega_c*dt = 20, with omega_c = e*B0/m_e
+my_constants.B0 = 1.0
+my_constants.R0 = 0.14
+warpx.const_dt = 20*m_e/(q_e*B0)
+warpx.verbose = 0
+
+# Electrons along the field line (parallel) and at 45 degrees (oblique)
+particles.species_names = parallel oblique
+parallel.charge = -q_e
+parallel.mass = m_e
+parallel.injection_style = SingleParticle
+parallel.single_particle_pos = R0 0.0 0.0
+parallel.single_particle_u = 0.0 0.3 0.0
+parallel.single_particle_weight = 1.0
+parallel.do_not_deposit = 1
+
+oblique.charge = -q_e
+oblique.mass = m_e
+oblique.injection_style = SingleParticle
+oblique.single_particle_pos = R0 0.0 0.0
+oblique.single_particle_u = 0.0 0.212132034356 0.212132034356
+oblique.single_particle_weight = 1.0
+oblique.do_not_deposit = 1
+
+# Circular field lines, |B| = B0*R0/r. The field is on the grid (constant for r < R0/2)
+warpx.B_ext_grid_init_style = parse_B_ext_grid_function
+warpx.Bx_external_grid_function(x,y,z) = "-B0*R0*y/max(x*x+y*y,R0*R0/4)"
+warpx.By_external_grid_function(x,y,z) = "B0*R0*x/max(x*x+y*y,R0*R0/4)"
+warpx.Bz_external_grid_function(x,y,z) = "0.0"
+particles.gradB_ext_particle_init_style = parse_gradB_ext_particle_function
+particles.gradBx_external_particle_function(x,y,z,t) = "-B0*R0*x/(x*x+y*y)^1.5"
+particles.gradBy_external_particle_function(x,y,z,t) = "-B0*R0*y/(x*x+y*y)^1.5"
+particles.gradBz_external_particle_function(x,y,z,t) = "0.0"
+particles.kappa_ext_particle_init_style = parse_kappa_ext_particle_function
+particles.kappax_external_particle_function(x,y,z,t) = "-x/(x*x+y*y)"
+particles.kappay_external_particle_function(x,y,z,t) = "-y/(x*x+y*y)"
+particles.kappaz_external_particle_function(x,y,z,t) = "0.0"
+
+# Diagnostics (one particle per species: the minimum is the value)
+warpx.reduced_diags_names = parallel oblique
+parallel.type = ParticleExtrema
+parallel.species = parallel
+parallel.intervals = 1
+oblique.type = ParticleExtrema
+oblique.species = oblique
+oblique.intervals = 1

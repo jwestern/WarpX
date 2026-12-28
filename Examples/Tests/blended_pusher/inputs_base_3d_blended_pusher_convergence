@@ -1,0 +1,81 @@
+# Time step convergence of the blended pusher. The other inputs files of this test
+# include this one and change the time step.
+my_constants.wdt = 12.8       # omega_c*dt, with omega_c = e*B0/m_e
+my_constants.wT = 16384       # omega_c*T, where T is the simulated time
+
+my_constants.B0 = 3.17
+my_constants.k = 2*pi/0.6
+my_constants.b = B0/0.4
+my_constants.a = 0.6*B0/0.4
+
+# WarpX starts with a Boris push over -dt/2. With a large time step, this turns the momentum
+# by more than half of the rotation in a full step. The initial momentum of the oblique
+# electron is turned by the difference, so that all runs start from the same gyrophase.
+# w0 is omega_c*dt/2 at the initial position (Bz there, and gamma = 1.0195695118).
+my_constants.uperp = 0.152290693822008
+my_constants.w0 = 0.5*wdt/1.0195695118091*(1 - 0.6*1.06972229727442)/0.4
+my_constants.phase = 2*atan(0.5*w0) - atan(w0)
+
+max_step = wT/wdt
+warpx.const_dt = wdt*m_e/(q_e*B0)
+warpx.verbose = 0
+# the momentum in the output is that of half a step before the position
+warpx.synchronize_velocity_for_diagnostics = 0
+
+# Grid (no self-consistent fields: the grid only bounds the domain)
+amr.n_cell = 8 8 8
+amr.max_level = 0
+geometry.dims = 3
+geometry.prob_lo = -0.1 -0.1 -2.0
+geometry.prob_hi =  0.1  0.1  2.0
+boundary.field_lo = periodic periodic periodic
+boundary.field_hi = periodic periodic periodic
+
+algo.maxwell_solver = none
+algo.particle_pusher = blended
+algo.particle_shape = 1
+
+# 10 keV electrons: along the field, and at 50 degrees to it
+particles.species_names = aligned oblique
+aligned.charge = -q_e
+aligned.mass = m_e
+aligned.injection_style = SingleParticle
+aligned.single_particle_pos = 0.05 0.0 0.0
+aligned.single_particle_u = 0.0 0.0 0.19880138181272
+aligned.single_particle_weight = 1.0
+aligned.do_not_deposit = 1
+
+oblique.charge = -q_e
+oblique.mass = m_e
+oblique.injection_style = SingleParticle
+oblique.single_particle_pos = 0.05 0.0 0.0
+oblique.single_particle_u = uperp*cos(phase) uperp*sin(phase) 0.127787065017779
+oblique.single_particle_weight = 1.0
+oblique.do_not_deposit = 1
+
+# Periodic vacuum mirror: Bz = b - a*cos(k*z)*I0(k*r), Br = -a*sin(k*z)*I1(k*r),
+# with power series for I0 and G = I1(k*r)/(k*r)
+particles.B_ext_particle_init_style = parse_B_ext_particle_function
+particles.Bx_external_particle_function(x,y,z,t) = "s=k*k*(x*x+y*y)/4; I0=1+s+s^2/4+s^3/36+s^4/576+s^5/14400+s^6/518400; G=0.5+s/4+s^2/24+s^3/288+s^4/5760+s^5/172800+s^6/7257600; -a*k*sin(k*z)*G*x"
+particles.By_external_particle_function(x,y,z,t) = "s=k*k*(x*x+y*y)/4; I0=1+s+s^2/4+s^3/36+s^4/576+s^5/14400+s^6/518400; G=0.5+s/4+s^2/24+s^3/288+s^4/5760+s^5/172800+s^6/7257600; -a*k*sin(k*z)*G*y"
+particles.Bz_external_particle_function(x,y,z,t) = "s=k*k*(x*x+y*y)/4; I0=1+s+s^2/4+s^3/36+s^4/576+s^5/14400+s^6/518400; G=0.5+s/4+s^2/24+s^3/288+s^4/5760+s^5/172800+s^6/7257600; b-a*cos(k*z)*I0"
+particles.gradB_ext_particle_init_style = parse_gradB_ext_particle_function
+particles.gradBx_external_particle_function(x,y,z,t) = "s=k*k*(x*x+y*y)/4; I0=1+s+s^2/4+s^3/36+s^4/576+s^5/14400+s^6/518400; G=0.5+s/4+s^2/24+s^3/288+s^4/5760+s^5/172800+s^6/7257600; br=-a*k*sin(k*z)*G; bz=b-a*cos(k*z)*I0; bb=sqrt(br*br*4*s/k^2+bz*bz); gr=(-br*a*k*sin(k*z)*(I0-G)-bz*a*k*k*cos(k*z)*G)/bb; gz=(-br*4*s*a*cos(k*z)*G+bz*a*k*sin(k*z)*I0)/bb; gr*x"
+particles.gradBy_external_particle_function(x,y,z,t) = "s=k*k*(x*x+y*y)/4; I0=1+s+s^2/4+s^3/36+s^4/576+s^5/14400+s^6/518400; G=0.5+s/4+s^2/24+s^3/288+s^4/5760+s^5/172800+s^6/7257600; br=-a*k*sin(k*z)*G; bz=b-a*cos(k*z)*I0; bb=sqrt(br*br*4*s/k^2+bz*bz); gr=(-br*a*k*sin(k*z)*(I0-G)-bz*a*k*k*cos(k*z)*G)/bb; gz=(-br*4*s*a*cos(k*z)*G+bz*a*k*sin(k*z)*I0)/bb; gr*y"
+particles.gradBz_external_particle_function(x,y,z,t) = "s=k*k*(x*x+y*y)/4; I0=1+s+s^2/4+s^3/36+s^4/576+s^5/14400+s^6/518400; G=0.5+s/4+s^2/24+s^3/288+s^4/5760+s^5/172800+s^6/7257600; br=-a*k*sin(k*z)*G; bz=b-a*cos(k*z)*I0; bb=sqrt(br*br*4*s/k^2+bz*bz); gr=(-br*a*k*sin(k*z)*(I0-G)-bz*a*k*k*cos(k*z)*G)/bb; gz=(-br*4*s*a*cos(k*z)*G+bz*a*k*sin(k*z)*I0)/bb; gz"
+# Vacuum field: kappa = (grad|B| - b*(b.grad|B|))/|B|
+particles.kappa_ext_particle_init_style = parse_kappa_ext_particle_function
+particles.kappax_external_particle_function(x,y,z,t) = "s=k*k*(x*x+y*y)/4; I0=1+s+s^2/4+s^3/36+s^4/576+s^5/14400+s^6/518400; G=0.5+s/4+s^2/24+s^3/288+s^4/5760+s^5/172800+s^6/7257600; br=-a*k*sin(k*z)*G; bz=b-a*cos(k*z)*I0; bb=sqrt(br*br*4*s/k^2+bz*bz); gr=(-br*a*k*sin(k*z)*(I0-G)-bz*a*k*k*cos(k*z)*G)/bb; gz=(-br*4*s*a*cos(k*z)*G+bz*a*k*sin(k*z)*I0)/bb; bg=(br*4*s/k^2*gr+bz*gz)/bb; (gr-br*bg/bb)/bb*x"
+particles.kappay_external_particle_function(x,y,z,t) = "s=k*k*(x*x+y*y)/4; I0=1+s+s^2/4+s^3/36+s^4/576+s^5/14400+s^6/518400; G=0.5+s/4+s^2/24+s^3/288+s^4/5760+s^5/172800+s^6/7257600; br=-a*k*sin(k*z)*G; bz=b-a*cos(k*z)*I0; bb=sqrt(br*br*4*s/k^2+bz*bz); gr=(-br*a*k*sin(k*z)*(I0-G)-bz*a*k*k*cos(k*z)*G)/bb; gz=(-br*4*s*a*cos(k*z)*G+bz*a*k*sin(k*z)*I0)/bb; bg=(br*4*s/k^2*gr+bz*gz)/bb; (gr-br*bg/bb)/bb*y"
+particles.kappaz_external_particle_function(x,y,z,t) = "s=k*k*(x*x+y*y)/4; I0=1+s+s^2/4+s^3/36+s^4/576+s^5/14400+s^6/518400; G=0.5+s/4+s^2/24+s^3/288+s^4/5760+s^5/172800+s^6/7257600; br=-a*k*sin(k*z)*G; bz=b-a*cos(k*z)*I0; bb=sqrt(br*br*4*s/k^2+bz*bz); gr=(-br*a*k*sin(k*z)*(I0-G)-bz*a*k*k*cos(k*z)*G)/bb; gz=(-br*4*s*a*cos(k*z)*G+bz*a*k*sin(k*z)*I0)/bb; bg=(br*4*s/k^2*gr+bz*gz)/bb; (gz-bz*bg/bb)/bb"
+
+# Diagnostics (one particle per species: the minimum is the value)
+warpx.reduced_diags_names = aligned oblique
+aligned.type = ParticleExtrema
+aligned.species = aligned
+aligned.intervals = wT/wdt
+aligned.precision = 16
+oblique.type = ParticleExtrema
+oblique.species = oblique
+oblique.intervals = wT/wdt
+oblique.precision = 16

@@ -1,0 +1,4 @@
+FILE = inputs_base_3d_blended_pusher_convergence
+
+my_constants.wdt = 0.2
+my_constants.wT = 4096

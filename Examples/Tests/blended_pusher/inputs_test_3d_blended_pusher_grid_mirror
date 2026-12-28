@@ -1,0 +1,63 @@
+# Maximum number of time steps
+max_step = 600
+
+# Collocated grid with 16 boxes along z
+warpx.grid_type = collocated
+amr.n_cell = 8 8 512
+amr.max_level = 0
+amr.blocking_factor = 8
+amr.max_grid_size = 32
+geometry.dims = 3
+geometry.prob_lo = -0.04 -0.04 -0.512
+geometry.prob_hi =  0.04  0.04  0.512
+boundary.field_lo = periodic periodic periodic
+boundary.field_hi = periodic periodic periodic
+
+# Algorithms
+algo.maxwell_solver = none
+algo.particle_pusher = blended
+algo.particle_shape = 1
+
+# Time step: omega_c*dt = 20, with omega_c = e*B0/m_e
+my_constants.B0 = 1.0
+my_constants.L = 0.5
+warpx.const_dt = 20*m_e/(q_e*B0)
+warpx.verbose = 0
+
+# Electron at 50 degrees to the field, starting at the field minimum
+particles.species_names = trapped
+trapped.charge = -q_e
+trapped.mass = m_e
+trapped.injection_style = SingleParticle
+trapped.single_particle_pos = 0.001 0.0 0.0
+trapped.single_particle_u = 0.501759110243 0.0 0.421025884345
+trapped.single_particle_weight = 1.0
+trapped.do_not_deposit = 1
+
+# Collisions split the momentum push into two halves. There are no collisions, since there is
+# only one particle.
+collisions.collision_names = coulomb
+collisions.split_momentum_push = 1
+coulomb.species = trapped trapped
+coulomb.CoulombLog = 10
+
+# Vacuum magnetic mirror, |B| = B0*(1 + z^2/L^2) on the axis. The field is on the grid
+warpx.B_ext_grid_init_style = parse_B_ext_grid_function
+warpx.Bx_external_grid_function(x,y,z) = "-B0*x*z/L^2"
+warpx.By_external_grid_function(x,y,z) = "-B0*y*z/L^2"
+warpx.Bz_external_grid_function(x,y,z) = "B0*(1+(z*z-(x*x+y*y)/2)/L^2)"
+particles.gradB_ext_particle_init_style = parse_gradB_ext_particle_function
+particles.gradBx_external_particle_function(x,y,z,t) = "f=1+(z*z-(x*x+y*y)/2)/L^2; bm=sqrt(f*f+(x*x+y*y)*z*z/L^4); B0*x*(z*z/L^4-f/L^2)/bm"
+particles.gradBy_external_particle_function(x,y,z,t) = "f=1+(z*z-(x*x+y*y)/2)/L^2; bm=sqrt(f*f+(x*x+y*y)*z*z/L^4); B0*y*(z*z/L^4-f/L^2)/bm"
+particles.gradBz_external_particle_function(x,y,z,t) = "f=1+(z*z-(x*x+y*y)/2)/L^2; bm=sqrt(f*f+(x*x+y*y)*z*z/L^4); B0*z*(2*f/L^2+(x*x+y*y)/L^4)/bm"
+# Vacuum field: kappa = (grad|B| - b*(b.grad|B|))/|B|
+particles.kappa_ext_particle_init_style = parse_kappa_ext_particle_function
+particles.kappax_external_particle_function(x,y,z,t) = "f=1+(z*z-(x*x+y*y)/2)/L^2; bm=sqrt(f*f+(x*x+y*y)*z*z/L^4); gr=(z*z/L^4-f/L^2)/bm; gz=z*(2*f/L^2+(x*x+y*y)/L^4)/bm; bg=(-(x*x+y*y)*z/L^2*gr+f*gz)/bm; x*(gr+z/L^2*bg/bm)/bm"
+particles.kappay_external_particle_function(x,y,z,t) = "f=1+(z*z-(x*x+y*y)/2)/L^2; bm=sqrt(f*f+(x*x+y*y)*z*z/L^4); gr=(z*z/L^4-f/L^2)/bm; gz=z*(2*f/L^2+(x*x+y*y)/L^4)/bm; bg=(-(x*x+y*y)*z/L^2*gr+f*gz)/bm; y*(gr+z/L^2*bg/bm)/bm"
+particles.kappaz_external_particle_function(x,y,z,t) = "f=1+(z*z-(x*x+y*y)/2)/L^2; bm=sqrt(f*f+(x*x+y*y)*z*z/L^4); gr=(z*z/L^4-f/L^2)/bm; gz=z*(2*f/L^2+(x*x+y*y)/L^4)/bm; bg=(-(x*x+y*y)*z/L^2*gr+f*gz)/bm; (gz-f*bg/bm)/bm"
+
+# Diagnostics (one particle per species: the minimum is the value)
+warpx.reduced_diags_names = trapped
+trapped.type = ParticleExtrema
+trapped.species = trapped
+trapped.intervals = 1
