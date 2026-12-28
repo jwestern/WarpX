@@ -3211,6 +3211,13 @@ class AnalyticAppliedField(picmistandard.PICMI_AnalyticAppliedField):
 
 
 class AnalyticGradBAppliedField(picmistandard.PICMI_AnalyticAppliedField):
+    """
+    Gradient of the magnitude of the applied magnetic field, used by the blended particle
+    pusher. The components of grad(|B|), in T/m, are given with ``Bx_expression``,
+    ``By_expression`` and ``Bz_expression``, as functions of x, y, z and t. All three must be
+    given. The other arguments of PICMI_AnalyticAppliedField are ignored.
+    """
+
     def init(self, kw):
         # Reuse the same constant-mangling machinery
         self.mangle_dict = None
@@ -3247,6 +3254,13 @@ class AnalyticGradBAppliedField(picmistandard.PICMI_AnalyticAppliedField):
                 )
 
 class AnalyticKappaAppliedField(picmistandard.PICMI_AnalyticAppliedField):
+    """
+    Curvature (b.grad)b of the applied magnetic field lines, used by the blended particle
+    pusher. The components, in 1/m, are given with ``Bx_expression``, ``By_expression`` and
+    ``Bz_expression``, as functions of x, y, z and t. All three must be given. The other
+    arguments of PICMI_AnalyticAppliedField are ignored.
+    """
+
     def init(self, kw):
         self.mangle_dict = None
 
@@ -3976,7 +3990,7 @@ class Simulation(picmistandard.PICMI_Simulation):
     warpx_field_gathering_algo: {'energy-conserving', 'momentum-conserving'}, optional
         Field gathering algorithm. The default depends on conditions.
 
-    warpx_particle_pusher_algo: {'boris', 'vay', 'higuera'}, default='boris'
+    warpx_particle_pusher_algo: {'boris', 'vay', 'higuera', 'blended'}, default='boris'
         Particle pushing algorithm.
 
     warpx_use_filter: bool, optional

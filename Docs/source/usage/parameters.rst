@@ -3636,8 +3636,99 @@ Particle push, charge and current deposition, field gathering
      - ``higuera``: Higuera-Cary pusher (see :cite:t:`param-HigueraPOP2017`)
      - ``blended``: interpolation between the Boris pusher and drift kinetics, for time steps larger than the cyclotron period (see :cite:t:`param-CohenNIMA2007`).
        It applies to all species, and needs :math:`\nabla|B|` and the field-line curvature of the external field: see :pp:param:`particles.gradB_ext_particle_init_style` and :pp:param:`particles.kappa_ext_particle_init_style`.
+       See :ref:`below <running-cpp-parameters-blended-pusher>` for the method and its limits.
 
     If :pp:param:`algo.particle_pusher` is not specified, ``boris`` is the default.
+
+    .. _running-cpp-parameters-blended-pusher:
+
+    **Blended pusher.**
+    With a time step :math:`\Delta t` that is large compared to the cyclotron period, the Boris pusher keeps the correct drifts in smooth fields, but it increases the gyroradius by the factor :math:`1/\alpha`, with
+
+    .. math::
+
+       \alpha = \left[1+(\omega_c\Delta t/2)^2\right]^{-1/2}, \qquad \omega_c = \frac{|q|B}{\gamma m}.
+
+    The blended pusher (based on :cite:t:`param-Cohenpop2005`, :cite:t:`param-CohenNIMA2007` and `Lau et al. (2020) <https://doi.org/10.1063/5.0012439>`__) keeps the physical gyroradius.
+    This is its advantage: in fields that are smooth over the increased gyroradius, the Boris pusher with the same time step gives equally good drifts and confinement, at a lower cost.
+    The blended pusher is of use when the gyroradius itself matters, or when the electric field varies over lengths comparable to the increased gyroradius :math:`\rho/\alpha`, where the E x B drift of the Boris pusher is wrong.
+    It tends to the Boris pusher for :math:`\omega_c\Delta t \to 0`, and is the same as the Boris pusher for neutral particles, for :math:`B=0` and for :math:`|E| \geq c|B|`.
+    In each time step it does the following operations:
+
+    1. Update the momentum from :math:`n-1/2` to :math:`n+1/2` with the fields at :math:`\boldsymbol{x}^n`: half of the mirror force, the Boris push, and the other half of the mirror force. This can be split into two halves around collisions (:pp:param:`collisions.split_momentum_push`).
+       The mirror force, :math:`-(1-\alpha)\mu\,\boldsymbol{b}\cdot\nabla B`, conserves energy.
+    2. Move the particle with the velocity
+
+       .. math::
+
+          \boldsymbol{v}_\mathrm{eff} = v_\parallel\boldsymbol{b} + \alpha\boldsymbol{v}_\perp + (1-\alpha)(\boldsymbol{v}_{E\times B}+\boldsymbol{v}_\mathrm{curv}) + (1-\alpha^2)^2\,\boldsymbol{v}_{\nabla B}.
+
+       This velocity is first evaluated at :math:`\boldsymbol{x}^n`, to predict the midpoint of the push, and then at that midpoint, to move the particle.
+       The fields are thus gathered twice per step.
+
+    .. note::
+
+       The weight of the grad-B drift differs from the publications above, which use :math:`1-\alpha` for all the drifts.
+       The reason is that :math:`\alpha\boldsymbol{v}_\perp` already contains a part of the grad-B drift.
+       The orbit has the radius :math:`\rho=v_\perp/\omega_c`, instead of :math:`\rho/\alpha` with the Boris pusher.
+       The average of the velocity over this orbit is therefore :math:`\langle\boldsymbol{v}_\perp\rangle=\alpha\boldsymbol{v}_{\nabla B}`, which gives :math:`\alpha^2\boldsymbol{v}_{\nabla B}` in :math:`\boldsymbol{v}_\mathrm{eff}`.
+       In addition, :math:`\alpha` varies along the orbit, :math:`\delta\alpha=-\alpha(1-\alpha^2)\,\delta B/B`, and its correlation with :math:`\boldsymbol{v}_\perp` gives :math:`\alpha^2(1-\alpha^2)\boldsymbol{v}_{\nabla B}`.
+       The missing part is :math:`1-2\alpha^2+\alpha^4=(1-\alpha^2)^2`.
+       With the weight :math:`1-\alpha`, the grad-B drift has an error between -13 and +7 percent, depending on :math:`\omega_c\Delta t`.
+       The E x B and curvature drifts come from a force that is uniform over the orbit: the part in :math:`\alpha\boldsymbol{v}_\perp` is :math:`\alpha`, and the weight is :math:`1-\alpha`.
+
+    **Gradient and curvature of the magnetic field.**
+    They must be given with :pp:param:`particles.gradB_ext_particle_init_style` and :pp:param:`particles.kappa_ext_particle_init_style`, for the total magnetic field.
+    Those of magnetic fields that are on the grid (external or self-consistent) are **not** computed by WarpX.
+    In 3D and RZ, if the whole external magnetic field is given by ``particles.B*_external_particle_function``, these expressions are compared at the start with finite differences of the magnetic field, at points distributed over the domain.
+    WarpX aborts if a component is wrong at nearly all these points (e.g. because of a wrong sign), and warns if a component differs by more than 5 percent at some of them (e.g. because the expressions are only valid in a part of the domain).
+
+    **Convergence with the time step.**
+    With :math:`T` the simulated time, :math:`L` the scale length of :math:`B` and :math:`\rho` the gyroradius:
+
+    * For :math:`\omega_c\Delta t \ll 1`, :math:`1-\alpha` is of order :math:`\Delta t^2` and the pusher is second-order accurate, like the Boris pusher.
+      The position of a gyrating particle shows this only if the accumulated error of the gyrophase, :math:`\omega_c T(\omega_c\Delta t)^2/12`, is small.
+    * For :math:`\omega_c\Delta t \gg 1` and a momentum along :math:`\boldsymbol{B}`, the guiding-center equations are integrated with second-order accuracy in :math:`v\Delta t/L`.
+    * For :math:`\omega_c\Delta t \gg 1` and a gyrating particle, the error has a first-order term.
+      The momentum turns by almost :math:`\pi` in each step, while the direction of :math:`\boldsymbol{B}` turns by :math:`\kappa v_\parallel\Delta t`, so that :math:`v_\parallel` alternates by about :math:`v_\perp\kappa v_\parallel\Delta t`.
+      The average of :math:`v_\parallel` thus differs from its initial value by an amount of this order, which depends on the initial gyrophase.
+      This term does not grow with the number of steps, and it averages out over the gyrophases. The Boris pusher has the same term.
+      There is also a difference of order :math:`\rho^2/L` from the guiding-center motion, which does not depend on :math:`\Delta t`.
+
+    Restrictions and limits:
+
+    * **Nulls of the magnetic field**: do not use large time steps if particles come close to points where :math:`B=0`.
+      There the motion is not adiabatic and must be resolved, i.e. :math:`v\Delta t` must be small compared to the distance over which :math:`B` changes.
+      In a test with two opposed current loops, too many particles were lost with :math:`\omega_c\Delta t=20` (:math:`\omega_c` in the largest field), both with the blended and the Boris pusher.
+    * **Flux injection** (``NFluxPerCell``): do not use it with large time steps.
+      The injected particles are first moved by a random fraction of the time step along a straight line, i.e. across the magnetic field by up to :math:`v_\perp\Delta t`, which can be many gyroradii.
+      This does not depend on the pusher.
+    * The blended pusher works with :pp:param:`algo.maxwell_solver = none` and with the electrostatic solvers, except the magnetostatic solver.
+      WarpX aborts if it is used with electromagnetic, magnetostatic or hybrid-PIC solvers, implicit schemes, mesh refinement, a boosted frame, accelerator lattice elements, repeated plasma lenses, classical radiation reaction or quantum synchrotron radiation.
+    * If the magnetic field is on the grid (e.g. ``warpx.B_ext_grid_init_style``), use :pp:param:`warpx.grid_type = collocated`.
+      With a staggered grid, the interpolated components of :math:`B` are not consistent with each other, and trapped particles can be lost, with any pusher.
+    * The gyrophase of the momentum in the output does not match the position when :math:`\omega_c\Delta t` is large, also when the momentum is synchronized with the position (:pp:param:`warpx.synchronize_velocity_for_diagnostics`).
+      The half push that is used for this turns the momentum by :math:`2\arctan(\omega_c\Delta t/4)`, whereas half of the rotation in a full step is :math:`\arctan(\omega_c\Delta t/2)`.
+      The same is true for the initial momentum, and for the Boris pusher.
+      The energy and the magnetic moment are not affected.
+    * Cost: the fields and the expressions for :math:`B`, :math:`\nabla|B|` and :math:`\boldsymbol{\kappa}` are evaluated twice per step.
+      On CPU, the gather and push of a particle take about 3.7 times longer per step than with the Boris pusher, and more with long expressions.
+    * :pp:param:`warpx.const_dt` or :pp:param:`warpx.max_dt` is required.
+      The guard cells of ``E`` and ``B`` are increased by about :math:`c\Delta t/(2\Delta x)` in each direction, since the second gather is done away from the initial position of the particle.
+      This takes more memory when :math:`c\Delta t` is many cells.
+      Close to a non-periodic boundary, the midpoint can be outside of the domain, where the grid fields are those of the guard cells.
+    * With an electrostatic solver, the grid field ``E`` at the midpoint is extrapolated in time, :math:`(3\boldsymbol{E}^n-\boldsymbol{E}^{n-1})/2`, so that the E x B motion in the self-consistent field is second-order accurate.
+      The momentum is updated with :math:`\boldsymbol{E}^n`.
+      Fields that are given as analytic expressions for the particles are taken at the midpoint, at time :math:`n`.
+    * Keep :math:`\omega_p\Delta t` well below 1. Where it is about 1 or larger, the plasma heats strongly along :math:`\boldsymbol{B}` with every explicit pusher, including this one.
+      With :pp:param:`warpx.do_electrostatic = labframe-effective-potential`, :math:`\omega_p\Delta t` can exceed 1.
+      However, this solver weakens the electric field of a net charge, by a factor of about :math:`1+C_\mathrm{EP}(\omega_p\Delta t)^2/4`, in all directions: E x B drifts in this field are too slow by this factor.
+    * The displacement in one time step should be less than about twice the scale length of :math:`B`.
+      Beyond that, energy is still conserved in a magnetic field, but the reflection of the particle is not correct.
+    * The fields should vary slowly over the physical gyroradius :math:`\rho`: for :math:`k\rho=0.3`, drift errors reach 4 percent.
+    * Diagnostics that use the particle velocity to find where a particle crossed a boundary (boundary scraping) are not accurate, since this velocity includes the full gyration.
+    * When :math:`B` at the particle changes in time, only a fraction :math:`\alpha` of the associated perpendicular heating is included.
+    * In single precision, slow changes of the energy (e.g. from an E x B drift across a gradient of :math:`B`) can be lost in round-off.
 
 .. pp:param:: algo.particle_shape
     :type: ``integer``; ``1``, ``2``, ``3``, or ``4``

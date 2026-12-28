@@ -114,6 +114,10 @@ Instances of the classes below need to be passed to the method `add_applied_fiel
 
 .. autoclass:: pywarpx.picmi.AnalyticAppliedField
 
+.. autoclass:: pywarpx.picmi.AnalyticGradBAppliedField
+
+.. autoclass:: pywarpx.picmi.AnalyticKappaAppliedField
+
 .. autoclass:: pywarpx.picmi.LoadInitialField
 
 .. autoclass:: pywarpx.picmi.PlasmaLens
