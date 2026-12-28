@@ -37,6 +37,7 @@
 #include "Utils/Parser/ParserUtils.H"
 #include "Utils/TextMsg.H"
 #include "Utils/WarpXAlgorithmSelection.H"
+#include "Utils/WarpXConst.H"
 #include "Utils/WarpXUtil.H"
 #include "EmbeddedBoundary/ParticleScraper.H"
 #include "EmbeddedBoundary/ParticleBoundaryProcess.H"
@@ -73,6 +74,8 @@
 #include <AMReX_Vector.H>
 
 #include <algorithm>
+#include <array>
+#include <cfenv>
 #include <cmath>
 #include <fstream>
 #include <limits>
@@ -515,6 +518,169 @@ MultiParticleContainer::TransformMomentumToCurvilinear (bool forward) {
     for (const auto &pc : allcontainers) {
         pc->TransformMomentumToCurvilinear(forward);
     }
+}
+
+void
+MultiParticleContainer::CheckGradBAndKappa ([[maybe_unused]] amrex::Geometry const& geom) const
+{
+#if defined(WARPX_DIM_3D) || defined(WARPX_DIM_RZ)
+    // In the other geometries, some derivatives are along directions that are not simulated
+    using Vec = std::array<double, 3>;
+    const auto dot = [] (Vec const& u, Vec const& v) {
+        return u[0]*v[0] + u[1]*v[1] + u[2]*v[2];
+    };
+    const auto norm = [&dot] (Vec const& u) { return std::sqrt(dot(u, u)); };
+
+    const bool has_gradB = (m_gradB_ext_particle_s == "parse_gradb_ext_particle_function");
+    const bool has_kappa = (m_kappa_ext_particle_s == "parse_kappa_ext_particle_function");
+    if (m_B_ext_particle_s != "parse_b_ext_particle_function" || !(has_gradB || has_kappa)) {
+        return;
+    }
+
+    const auto time = static_cast<double>(WarpX::GetInstance().gett_new(0));
+    using Parsers = std::array<amrex::ParserExecutor<4>, 3>;
+    const auto evaluate = [time] (Parsers const& p, Vec const& x) {
+        return Vec{static_cast<double>(p[0](x[0], x[1], x[2], time)),
+                   static_cast<double>(p[1](x[0], x[1], x[2], time)),
+                   static_cast<double>(p[2](x[0], x[1], x[2], time))};
+    };
+    const Parsers B_parsers{m_Bx_particle_parser->compileHost<4>(),
+                            m_By_particle_parser->compileHost<4>(),
+                            m_Bz_particle_parser->compileHost<4>()};
+
+    // Gradient of |B| and curvature (b.grad)b, from centered differences
+    const auto differentiate = [&] (Vec const& x, double h, Vec& gradB, Vec& kappa) {
+        const Vec B = evaluate(B_parsers, x);
+        const double Bmag = norm(B);
+        kappa = {0., 0., 0.};
+        for (int i = 0; i < 3; ++i) {
+            Vec xp = x;
+            Vec xm = x;
+            xp[i] += h;
+            xm[i] -= h;
+            const Vec Bp = evaluate(B_parsers, xp);
+            const Vec Bm = evaluate(B_parsers, xm);
+            gradB[i] = (norm(Bp) - norm(Bm))/(2.*h);
+            for (int j = 0; j < 3; ++j) {
+                kappa[j] += B[i]/Bmag*(Bp[j]/norm(Bp) - Bm[j]/norm(Bm))/(2.*h);
+            }
+        }
+        return Bmag;
+    };
+
+    // Points of a Halton sequence, to avoid symmetry planes and the axis. The expressions may
+    // only be valid in the region where the particles are. Therefore, use the domain and
+    // smaller and smaller boxes around its center (or around the axis in RZ).
+    const auto halton = [] (int index, int base) {
+        double f = 1.;
+        double r = 0.;
+        while (index > 0) {
+            f /= base;
+            r += f*(index % base);
+            index /= base;
+        }
+        return r;
+    };
+    constexpr int nboxes = 8;
+    constexpr int npoints = 100*nboxes;
+    std::vector<Vec> points(npoints);
+    for (int n = 0; n < npoints; ++n) {
+        const std::array<double, 3> s{halton(n + 1, 2), halton(n + 1, 3), halton(n + 1, 5)};
+        const double shrink = std::pow(0.5, n % nboxes);
+        const auto position = [&] (int idim, double fraction) {
+            return static_cast<double>(geom.ProbLo(idim))
+                + (0.5 + shrink*(fraction - 0.5))*static_cast<double>(geom.ProbLength(idim));
+        };
+#if defined(WARPX_DIM_3D)
+        points[n] = {position(0, s[0]), position(1, s[1]), position(2, s[2])};
+#else
+        const double r = shrink*s[0]*static_cast<double>(geom.ProbHi(0));
+        const double theta = 2.*MathConst::pi*s[1];
+        points[n] = {r*std::cos(theta), r*std::sin(theta), position(1, s[2])};
+#endif
+    }
+    double length = static_cast<double>(geom.ProbLength(0));
+    for (int idim = 1; idim < AMREX_SPACEDIM; ++idim) {
+        length = std::min(length, static_cast<double>(geom.ProbLength(idim)));
+    }
+    const double h = 1.e-5*length;
+
+    // The expressions may be singular at some points, where particles never go
+    const auto fp_except = amrex::setFPExcept(amrex::FPExcept::none);
+
+    double Bmax = 0.;
+    for (auto const& x : points) {
+        const double Bmag = norm(evaluate(B_parsers, x));
+        if (std::isfinite(Bmag)) { Bmax = std::max(Bmax, Bmag); }
+    }
+
+    std::string wrong;
+    std::string inaccurate;
+    const auto compare = [&] (std::string const& name, Parsers const& parsers, bool is_kappa) {
+        std::array<int, 3> n_checked{0, 0, 0};
+        std::array<int, 3> n_right{0, 0, 0};
+        std::array<int, 3> n_accurate{0, 0, 0};
+        for (auto const& x : points) {
+            // Skip the points close to a null of B, and those where the finite differences are
+            // not accurate (singularity, discontinuity)
+            Vec gradB1, gradB2, kappa1, kappa2;
+            const double Bmag = differentiate(x, h, gradB1, kappa1);
+            differentiate(x, 2.*h, gradB2, kappa2);
+            const Vec expected = is_kappa ? kappa1 : gradB1;
+            const Vec expected2 = is_kappa ? kappa2 : gradB2;
+            const Vec provided = evaluate(parsers, x);
+            const double size = std::max(norm(expected), norm(provided));
+            const double change = norm(Vec{expected[0] - expected2[0],
+                                           expected[1] - expected2[1],
+                                           expected[2] - expected2[2]});
+            if (!std::isfinite(Bmag + size + change)) { continue; }
+            if (Bmag <= 1.e-3*Bmax || change > 1.e-2*size) { continue; }
+            // Skip the components that are negligible
+            const double small = std::max(1.e-2*size, 1.e-6*(is_kappa ? 1. : Bmag)/length);
+            for (int i = 0; i < 3; ++i) {
+                const double scale = std::max(std::abs(expected[i]), std::abs(provided[i]));
+                if (scale <= small) { continue; }
+                const double error = std::abs(provided[i] - expected[i])/scale;
+                n_checked[i] += 1;
+                if (error < 0.2) { n_right[i] += 1; }
+                if (error < 0.05) { n_accurate[i] += 1; }
+            }
+        }
+        for (int i = 0; i < 3; ++i) {
+            const std::string component = " " + name + std::string(1, "xyz"[i]);
+            // Abort only if the expression is wrong (nearly) everywhere
+            if (100*n_right[i] < n_checked[i]) { wrong += component; }
+            else if (n_accurate[i] < n_checked[i]) { inaccurate += component; }
+        }
+    };
+
+    if (has_gradB) {
+        compare("gradB", {m_gradBx_particle_parser->compileHost<4>(),
+                          m_gradBy_particle_parser->compileHost<4>(),
+                          m_gradBz_particle_parser->compileHost<4>()}, false);
+    }
+    if (has_kappa) {
+        compare("kappa", {m_kappax_particle_parser->compileHost<4>(),
+                          m_kappay_particle_parser->compileHost<4>(),
+                          m_kappaz_particle_parser->compileHost<4>()}, true);
+    }
+
+    std::feclearexcept(FE_ALL_EXCEPT);
+    amrex::setFPExcept(fp_except);
+
+    WARPX_ALWAYS_ASSERT_WITH_MESSAGE(wrong.empty(),
+        "The following particles.*_external_particle_function do not agree with finite "
+        "differences of particles.B*_external_particle_function (wrong sign, factor or "
+        "component?):" + wrong + ". gradB is the gradient of |B| and kappa is (b.grad)b, "
+        "with b = B/|B|.");
+    if (!inaccurate.empty()) {
+        ablastr::warn_manager::WMRecordWarning("Particles",
+            "The following particles.*_external_particle_function differ by more than 5 percent "
+            "from finite differences of particles.B*_external_particle_function in a part of "
+            "the domain:" + inaccurate + ".",
+            ablastr::warn_manager::WarnPriority::medium);
+    }
+#endif
 }
 
 void

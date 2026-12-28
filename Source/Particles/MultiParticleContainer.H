@@ -349,6 +349,15 @@ public:
 
     void ScrapeParticlesAtEB (ablastr::fields::MultiLevelScalarField const& distance_to_eb);
 
+    /** Compare the expressions that the user has provided for the gradient of |B| and for the
+     *  curvature of the field lines with finite differences of the expressions of the external
+     *  B field, at a set of points in the domain. Abort if they are inconsistent.
+     *  Used with the blended particle pusher.
+     *
+     * \param[in] geom geometry of the domain
+     */
+    void CheckGradBAndKappa (amrex::Geometry const& geom) const;
+
     std::string m_B_ext_particle_s = "none";
     std::string m_E_ext_particle_s = "none";
     std::string m_gradB_ext_particle_s = "none";   // used for Blended pusher

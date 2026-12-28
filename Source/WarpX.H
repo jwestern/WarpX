@@ -1189,6 +1189,10 @@ private:
      *  the run if one of them is specified. */
     void BackwardCompatibility ();
 
+    /** This function aborts if the blended particle pusher is combined with an unsupported
+     *  option, or if the given gradient and curvature of the magnetic field are wrong. */
+    void CheckBlendedPusher () const;
+
     void InitFromScratch ();
 
     void AllocLevelData (int lev, const amrex::BoxArray& ba,

@@ -364,6 +364,8 @@ WarpX::WarpX ()
 
     mypc = std::make_unique<MultiParticleContainer>(this);
 
+    if (particle_pusher_algo == ParticlePusherAlgo::Blended) { CheckBlendedPusher(); }
+
     // Loop over species (particles and lasers)
     // and set current injection position per species
     if (do_moving_window){
@@ -1999,6 +2001,70 @@ int WarpX::GetPECInsulator_IsESet ( const int  bdry_dir,
                                     const int  bdry_side ) const
 {
     return pec_insulator_boundary->IsESet(bdry_dir,bdry_side);
+}
+
+void
+WarpX::CheckBlendedPusher () const
+{
+    WARPX_ALWAYS_ASSERT_WITH_MESSAGE(
+        evolve_scheme == EvolveScheme::Explicit,
+        "algo.particle_pusher = blended is only implemented for the explicit evolve scheme.");
+    // The current deposition uses the particle velocity, which includes the full gyration,
+    // and not the effective velocity with which this pusher moves the particles
+    WARPX_ALWAYS_ASSERT_WITH_MESSAGE(
+        electromagnetic_solver_id == ElectromagneticSolverAlgo::None,
+        "algo.particle_pusher = blended cannot be used with electromagnetic or hybrid-PIC "
+        "solvers. Please set algo.maxwell_solver = none or use an electrostatic solver.");
+    // The guard cells of a fine patch are not filled from the coarse level by the
+    // electrostatic solvers, and the second field gather can reach these cells
+    WARPX_ALWAYS_ASSERT_WITH_MESSAGE(
+        max_level == 0,
+        "algo.particle_pusher = blended is not implemented with mesh refinement.");
+    WARPX_ALWAYS_ASSERT_WITH_MESSAGE(
+        gamma_boost <= 1._rt,
+        "algo.particle_pusher = blended is not implemented in a boosted frame.");
+    // The number of guard cells is set at initialization from the time step
+    WARPX_ALWAYS_ASSERT_WITH_MESSAGE(
+        m_const_dt.has_value() || m_max_dt.has_value(),
+        "algo.particle_pusher = blended requires warpx.const_dt or warpx.max_dt.");
+
+    std::vector<std::string> lattice_elements;
+    const ParmParse pp_lattice("lattice");
+    pp_lattice.queryarr("elements", lattice_elements);
+    const std::string& E_style = mypc->m_E_ext_particle_s;
+    const std::string& B_style = mypc->m_B_ext_particle_s;
+    WARPX_ALWAYS_ASSERT_WITH_MESSAGE(
+        lattice_elements.empty() &&
+        E_style != "repeated_plasma_lens" && B_style != "repeated_plasma_lens",
+        "algo.particle_pusher = blended is not implemented with accelerator lattice elements "
+        "nor with repeated plasma lenses.");
+
+    const std::string& gradB_style = mypc->m_gradB_ext_particle_s;
+    const std::string& kappa_style = mypc->m_kappa_ext_particle_s;
+    WARPX_ALWAYS_ASSERT_WITH_MESSAGE(
+        gradB_style == "none" || gradB_style == "parse_gradb_ext_particle_function",
+        "Unknown gradB_ext_particle_init_style");
+    WARPX_ALWAYS_ASSERT_WITH_MESSAGE(
+        kappa_style == "none" || kappa_style == "parse_kappa_ext_particle_function",
+        "Unknown kappa_ext_particle_init_style");
+
+    // The deposited current contains only the fraction alpha of the grad-B drift
+    WARPX_ALWAYS_ASSERT_WITH_MESSAGE(
+        electrostatic_solver_id != ElectrostaticSolverAlgo::LabFrameElectroMagnetostatic,
+        "algo.particle_pusher = blended cannot be used with the magnetostatic solver.");
+
+    // This is only possible if these expressions describe the whole external field
+    if (m_p_ext_field_params->B_ext_grid_type == ExternalFieldType::default_zero) {
+        mypc->CheckGradBAndKappa(geom[0]);
+    }
+
+    if (electrostatic_solver_id == ElectrostaticSolverAlgo::Relativistic)
+    {
+        ablastr::warn_manager::WMRecordWarning("Particles",
+            "The blended particle pusher neglects the gradient and curvature of the magnetic "
+            "field that the relativistic electrostatic solver computes from the space charge.",
+            ablastr::warn_manager::WarnPriority::medium);
+    }
 }
 
 void

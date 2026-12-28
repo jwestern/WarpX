@@ -280,6 +280,9 @@ PhysicalParticleContainer::PhysicalParticleContainer (AmrCore* amr_core, int isp
 #ifdef WARPX_QED
     pp_species_name.query("do_qed_quantum_sync", m_do_qed_quantum_sync);
     if (m_do_qed_quantum_sync) {
+        WARPX_ALWAYS_ASSERT_WITH_MESSAGE(
+            WarpX::particle_pusher_algo != ParticlePusherAlgo::Blended,
+            "Quantum synchrotron radiation is not implemented with the blended pusher.");
         AddRealComp("opticalDepthQSR");
     }
 
